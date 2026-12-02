@@ -1,14 +1,14 @@
-"""Расчётная работа, вариант 3. Python 3, NumPy, SciPy.
+"""Методы вычислительной механики. Вариант 3.
 Запуск: python variant3.py
-Графики (требуется Matplotlib): python variant3.py --figures .
+Графики: python variant3.py --figures graphs
 """
 import argparse
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 from scipy.integrate import quad
 from scipy.optimize import brentq
-from scipy.special import roots_legendre
 
 A, B = 0.5, 0.8
 L, T, DRIFT = 5.0, 10.0, 0.1
@@ -59,37 +59,36 @@ def ode_exact(x):
 
 
 def ode_fd(n):
+    """Центральные разности с исключением фиктивных узлов на концах."""
     x, h = np.linspace(A, B, n + 1, retstep=True)
     lower, diag = 1 - x * h / 2, np.full(n + 1, -2 + h * h)
     upper, rhs = 1 + x * h / 2, (x + 1) * h * h
-    lower[0], diag[0], upper[0], rhs[0] = 0, 2 + h, -2, h
-    lower[-1], diag[-1], upper[-1], rhs[-1] = -1, 1, 0, 1.2 * h
+    lower[0], diag[0], upper[0], rhs[0] = 0, 2 + h - 1.25*h*h, -2, h - 1.75*h*h
+    lower[-1], diag[-1], upper[-1], rhs[-1] = -1, 1 - h*h/2, 0, 1.2*h - 0.42*h*h
     sweep = Sweep(lower, diag, upper)
     y = sweep.solve(rhs)
     return x, y, sweep, rhs
 
 
 def ode_fe(n):
+    """Линейные элементы Галёркина. Локальные интегралы взяты точно."""
     x, h = np.linspace(A, B, n + 1, retstep=True)
     lower, diag, upper, rhs = np.zeros((4, n + 1))
-    derivative = np.array([-1.0, 1.0]) / h
+    diffusion = np.array([[1., -1.], [-1., 1.]]) / h
+    mass = h * np.array([[2., 1.], [1., 2.]]) / 6
     for e in range(n):
-        stiffness, force = np.zeros((2, 2)), np.zeros(2)
-        for node in (-1 / np.sqrt(3), 1 / np.sqrt(3)):
-            shape = np.array([1 - node, 1 + node]) / 2
-            point = x[e] + h * shape[1]
-            factor = h * weight(point) / 2
-            stiffness += factor * (
-                np.outer(derivative, derivative) - np.outer(shape, shape)
-            )
-            force -= factor * (point + 1) * shape
+        left, right = x[e:e + 2]
+        c1, c2 = (2*left + right) / 6, (left + 2*right) / 6
+        convection = np.array([[c1, -c1], [c2, -c2]])
+        stiffness = diffusion + convection - mass
+        force = -mass @ (1 + x[e:e + 2])
         diag[e:e + 2] += stiffness.diagonal()
         upper[e] += stiffness[0, 1]
         lower[e + 1] += stiffness[1, 0]
         rhs[e:e + 2] += force
     diag[0] += 0.5
     rhs[0] += 0.5
-    rhs[-1] += 1.2 * weight(B)
+    rhs[-1] += 1.2
     sweep = Sweep(lower, diag, upper)
     y = sweep.solve(rhs)
     return x, y, sweep, rhs
@@ -117,86 +116,74 @@ def heat_fd(n, m):
     return x, t, u, max_res
 
 
-def particular(x, t):
-    k, omega = DRIFT / 2, 1 / T
-    q = np.sqrt(k * k + 1j * omega)
-    distance = L - x
-    harmonic = np.exp(-k * x) * (
-        np.cosh(q * distance) - (k / q) * np.sinh(q * distance)
-    ) / (np.cosh(q * L) - (k / q) * np.sinh(q * L))
-    b = DRIFT
-    c = np.exp(b * L) / (b * T)
-    drop = -np.expm1(-b * x)
-    r = c * drop
-    s = c * (
-        x / b + (L - np.exp(b * L) / b) * drop / b
-        - (drop - b * x * np.exp(-b * x)) / b**2
-    )
-    return (np.exp(1j * omega * t[:, None]) * harmonic).real + t[:, None] * r + s
-
-
-def heat_exact(x, t, modes=160):
-    x, t = np.asarray(x), np.asarray(t)
-    k = DRIFT / 2
-    theta = np.array([
-        brentq(
-            lambda z: z / np.tan(z) - k * L,
-            j * np.pi + 1e-10,
-            (j + 0.5) * np.pi,
-        )
+@lru_cache(maxsize=8)
+def spectrum(modes):
+    """Корни μ cos(μL) = β sin(μL) и проекции 1, x с весом exp(βx)."""
+    beta = DRIFT / 2
+    roots = np.array([
+        brentq(lambda z: z / np.tan(z) - beta * L,
+               j * np.pi + 1e-10, (j + 0.5) * np.pi)
         for j in range(modes)
     ])
-    mu = theta / L
-    nodes, weights = roots_legendre(512)
-    nodes = (nodes + 1) * L / 2
-    weights *= L / 2
-    initial = np.exp(k * nodes) * (1 - nodes / L - particular(nodes, np.array([0]))[0])
-    norm = L / 2 - np.sin(2 * theta) / (4 * mu)
-    coef = (np.sin(np.outer(mu, nodes)) @ (weights * initial)) / norm
-    spatial_modes = np.sin(np.outer(mu, x)) * np.exp(-k * x)
-    decay = np.exp(-np.outer(t, mu**2 + k**2))
-    u = particular(x, t) + (decay * coef) @ spatial_modes
-    u[t == 0] = 1 - x / L
-    return u
+    mu = roots / L
+    rate = mu**2 + beta**2
+    norm = L / 2 - np.sin(2 * roots) / (4 * mu)
+    jn = mu / (norm * rate)
+    kn = (np.exp(beta * L) * np.sin(roots) / rate - 2*beta*mu / rate**2) / norm
+    return mu, rate, jn, kn
 
 
-def results():
-    for n in (10, 20, 40, 80):
-        x, fd, fd_matrix, fd_rhs = ode_fd(n)
-        _, fe, fe_matrix, fe_rhs = ode_fe(n)
-        exact = ode_exact(x)
-        errs = np.column_stack((abs(fd - exact), abs(fe - exact)))
-        print('ODE', n, 'errors', errs.max(axis=0), 'argmax', errs.argmax(axis=0))
-        if n == 10:
-            print(np.column_stack((x, exact, fd, fe, errs)))
-            for name, sweep, y, rhs in (
-                ('FD', fd_matrix, fd, fd_rhs), ('FE', fe_matrix, fe, fe_rhs)
-            ):
-                print(name, 'rows 0, 5, 10', np.column_stack((
-                    sweep.lower, sweep.diag, sweep.upper, rhs
-                ))[[0, 5, 10]])
-                print(name, 'residual', sweep.residual(y, rhs))
-    for n, m in ((40, 2000), (80, 4000), (160, 8000)):
-        x, t, u, res = heat_fd(n, m)
-        exact = heat_exact(x, t)
-        error = abs(u - exact)
-        j_max, i_max = np.unravel_index(error.argmax(), error.shape)
-        print('PDE', n, m, 'final error', error[-1].max(), 'residual', res)
-        print('global error and its (x,t)', error[j_max, i_max], x[i_max], t[j_max])
-        if n == 40:
-            rows = np.rint(np.array([0, 0.005, 1, 2, 5, 10]) * m / T).astype(int)
-            cols = [0, 10, 20, 30, 40]
-            for label, data in (('FD', u), ('series', exact), ('error', error)):
-                print(label, data[np.ix_(rows, cols)], sep='\n')
-            print('right derivative residual', np.max(abs(
-                (u[1:, -1] - u[1:, -2]) / (x[1] - x[0]) - t[1:] / T
-            )))
-            print('number of modes check', np.max(abs(exact - heat_exact(x, t, 128))))
-            baseline = x, t, u, exact
-    return baseline
+def heat_exact(x, t, modes=1200):
+    """Ряд из раздела 3 отчёта. Слои обрабатываются блоками для экономии памяти."""
+    x, t = np.asarray(x), np.atleast_1d(t)
+    mu, rate, jn, kn = spectrum(modes)
+    omega = 1 / T
+    spatial = np.sin(np.outer(mu, x)) * np.exp(-DRIFT * x / 2)
+    result = np.empty((len(t), len(x)))
+    for start in range(0, len(t), 128):
+        times = t[start:start + 128, None]
+        angle = omega * times
+        decay = np.exp(-rate * times)
+        r0 = -np.expm1(-rate * times) / rate
+        r1 = (times - r0) / rate
+        rs = (rate*np.sin(angle) - omega*np.cos(angle) + omega*decay) / (rate**2 + omega**2)
+        q = -kn/L * decay + DRIFT/T * jn*r1 + omega*jn*rs - kn/T*r0
+        result[start:start + len(times)] = np.cos(angle) + x*times/T + q @ spatial
+    result[t == 0] = 1 - x/L
+    return result
 
 
-def figures(path, heat):
+def results(n=10, nx=40, nt=2000):
+    x, fd, fd_system, fd_rhs = ode_fd(n)
+    _, fe, fe_system, fe_rhs = ode_fe(n)
+    exact = ode_exact(x)
+    print(f'Задание 1. N = {n}\n       x           МКР           МКЭ      Аналитич.')
+    for values in zip(x, fd, fe, exact):
+        print(f'{values[0]:8.5f} {values[1]:13.8f} {values[2]:13.8f} {values[3]:13.8f}')
+    print('Максимальные погрешности МКР, МКЭ:', abs(fd-exact).max(), abs(fe-exact).max())
+    print('Невязки систем:', fd_system.residual(fd, fd_rhs), fe_system.residual(fe, fe_rhs))
+    print('Коэффициенты системы МКР: k, a, b, c, d')
+    for k in range(n + 1):
+        print(f'{k:3d} {fd_system.lower[k]:11.6f} {fd_system.diag[k]:11.6f} '
+              f'{fd_system.upper[k]:11.6f} {fd_rhs[k]:11.6f}')
+    x, t, u, residual = heat_fd(nx, nt)
+    reference = heat_exact(x, t)
+    error = abs(u - reference)
+    row, col = np.unravel_index(error.argmax(), error.shape)
+    print(f'\nЗадание 2. N = {nx}, M = {nt}; h = {L/nx:g}, τ = {T/nt:g}')
+    print(f'u(5, 10) = {u[-1,-1]:.8f}; ряд = {reference[-1,-1]:.8f}')
+    print(f'Максимальная погрешность {error[row,col]:.8f} при x={x[col]:g}, t={t[row]:g}')
+    print(f'Максимальная невязка систем: {residual:.3e}')
+    print('       t         x         Схема           Ряд       |Δu|')
+    rows = np.unique(np.r_[0, 1, np.rint(np.array([1, 2, 5, 10])*nt/T).astype(int)])
+    cols = np.unique(np.rint(np.linspace(0, nx, 5)).astype(int))
+    for j in rows:
+        for i in cols:
+            print(f'{t[j]:8.4f} {x[i]:9.5f} {u[j,i]:13.8f} {reference[j,i]:13.8f} {error[j,i]:11.8f}')
+    return x, t, u, reference
+
+
+def figures(path, heat, ode_n=10):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -210,8 +197,8 @@ def figures(path, heat):
         'ytick.color': '#27303c', 'legend.frameon': False,
     })
     decimal_comma = FuncFormatter(lambda v, _: f'{v:g}'.replace('.', ',').replace('-', '−'))
-    x, fd, _, _ = ode_fd(10)
-    _, fe, _, _ = ode_fe(10)
+    x, fd, _, _ = ode_fd(ode_n)
+    _, fe, _, _ = ode_fe(ode_n)
     xx = np.linspace(A, B, 301)
     exact = ode_exact(x)
     blue, red, green = '#155f90', '#b34732', '#317461'
@@ -240,8 +227,8 @@ def figures(path, heat):
         ('--', '-.', ':', '--', '-'),
     ):
         j = np.argmin(abs(t - time))
-        ax.plot(x, u[j], color=color, ls=ls, lw=1.8, label=f'{time} с')
-        if time:
+        ax.plot(x, u[j], color=color, ls=ls, lw=1.8, label=f'{t[j]:g} с')
+        if t[j] > 0:
             ax.plot(x[::5], exact[j, ::5], 'o', mfc='white', mec=color, ms=3.1)
     ax.set(xlabel='$x$, м', ylabel='$u(x,t)$')
     ax.legend(ncols=5, loc='upper center', fontsize=9)
@@ -253,8 +240,9 @@ def figures(path, heat):
 
     fig = plt.figure(figsize=(7.2, 3.55))
     ax = fig.add_axes([0.14, 0.01, 0.61, 0.99], projection='3d')
-    xx, tt = np.meshgrid(x, t[::20])
-    surface = ax.plot_surface(xx, tt, u[::20], cmap='viridis',
+    rows = np.unique(np.linspace(0, len(t)-1, min(101, len(t)), dtype=int))
+    xx, tt = np.meshgrid(x, t[rows])
+    surface = ax.plot_surface(xx, tt, u[rows], cmap='viridis',
                               rcount=70, ccount=41, linewidth=0)
     surface.set_rasterized(True)
     ax.set(xlabel='$x$, м', ylabel='$t$, с', zlabel='$u(x,t)$')
@@ -270,12 +258,16 @@ def figures(path, heat):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--figures', type=Path, metavar='DIR')
+    parser.add_argument('--figures', type=Path, metavar='DIR', help='каталог для графиков')
+    parser.add_argument('--ode-n', type=int, default=10, help='число элементов в задании 1')
+    parser.add_argument('--space', type=int, default=40, help='число шагов по x в задании 2')
+    parser.add_argument('--time', type=int, default=2000, help='число шагов по t в задании 2')
     args = parser.parse_args()
-    np.set_printoptions(precision=10, linewidth=130)
-    heat = results()
+    if args.ode_n < 2 or args.space < 2 or args.time < 1:
+        parser.error('Нужно не менее двух шагов по x и одного по t.')
+    heat = results(args.ode_n, args.space, args.time)
     if args.figures is not None:
-        figures(args.figures, heat)
+        figures(args.figures, heat, args.ode_n)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Краевая задача для ОДУ · Вариант 3</title><link rel="stylesheet" href="viewer/style.css">
+<script defer src="viewer/vendor/katex.min.js"></script>
+<script defer src="viewer/vendor/chart.min.js"></script>
+<script defer src="viewer/spectrum.js"></script>
+<script defer src="viewer/solver.js"></script>
+<script defer src="viewer/charts.js"></script></head><body data-task="ode">
+<header><div class="mast"><div class="mast-top"><p class="subtitle">Методы вычислительной механики / Задание 1</p><a class="back" href="Расчёты.html">← На главную</a></div>
+<h1>Краевая задача для ОДУ</h1><p class="meta">МКР и МКЭ <span>·</span> Вариант 3</p></div></header>
+<main><section class="cond"><h2 class="condition-title">Условие задачи</h2><div class="eqrow">
+<div class="formula">y''+xy'+y=x+1,\quad 0{,}5\le x\le 0{,}8,</div>
+<div class="formula">\begin{cases}-2y'(0{,}5)+y(0{,}5)=1,\\ y'(0{,}8)=1{,}2.\end{cases}</div>
+</div></section>
+<form class="controls" id="controls"><div class="row"><fieldset class="control"><legend>Выберите метод</legend>
+<label class="radio"><input type="radio" name="method" value="fd" required><span>МКР</span></label>
+<label class="radio"><input type="radio" name="method" value="fe" required><span>МКЭ</span></label></fieldset>
+<div class="control"><label class="control-title" for="spacing"><span>Шаг разбиения <i>h</i></span><output id="hval" class="pill" for="spacing">0,03</output></label>
+<input id="spacing" type="range" min="0" max="99" value="0" step="1"></div></div>
+<button class="solve">Решить</button><p class="status" role="status"></p></form>
+<section class="result" id="result" hidden><h2>График решения</h2><div class="chart"><canvas id="line" aria-label="Численное и аналитическое решения в зависимости от координаты"></canvas></div>
+<h2>Аналитическое решение</h2>
+<p>Левая часть уравнения — производная суммы. Первое интегрирование понижает порядок уравнения.</p>
+<div class="formula">\bigl(y'+xy\bigr)'=x+1,\qquad y'+xy=\frac{x^2}{2}+x+C.</div>
+<div class="formula">y(x)=1+\frac{x}{2}+C_1F(x)+C_2G(x),</div>
+<div class="formula">F(x)=e^{\frac{0{,}25-x^2}{2}},\qquad G(x)=e^{-\frac{x^2}{2}}\int_{0{,}5}^{x}e^{\frac{s^2}{2}}\,\mathrm ds.</div>
+<p>Подстановка граничных условий определяет постоянные интегрирования.</p>
+<div class="formula">\begin{cases}C_1-C_2=\dfrac{3}{8},\\-0{,}8F(0{,}8)C_1+\bigl(1-0{,}8G(0{,}8)\bigr)C_2=0{,}7.\end{cases}</div>
+<div class="formula">C_1\approx7{,}931086457562,\qquad C_2\approx7{,}556086457562.</div>
+<h2>Сравнение в узлах</h2><p id="summary"></p><div class="scroll"><table><thead><tr><th><i>x</i></th><th id="methodColumn">Численное решение</th><th>Аналитическое решение</th><th>Абсолютная ошибка</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details><summary>Расчётная схема выбранного метода</summary>
+<div id="fdInfo"><p>Центральные разности во внутренних узлах и исключение фиктивных узлов на концах дают трёхдиагональную систему.</p>
+<div class="formula">\left(1-\frac{x_i h}{2}\right)y_{i-1}+(h^2-2)y_i+\left(1+\frac{x_i h}{2}\right)y_{i+1}=(x_i+1)h^2.</div>
+<div class="formula">\begin{cases}(2+h-1{,}25h^2)y_0-2y_1=h-1{,}75h^2,\\-y_{N-1}+\left(1-\frac{h^2}{2}\right)y_N=1{,}2h-0{,}42h^2.\end{cases}</div></div>
+<div id="feInfo"><p>На каждом отрезке используются линейные базисные функции. После интегрирования по частям получаем слабую постановку для пробной функции <i>v</i>.</p>
+<div class="formula">\int_a^b(y_h'v'-xy_h'v-y_hv)\,\mathrm dx+\frac12 y_h(a)v(a)=-\int_a^b(x+1)v\,\mathrm dx+\frac12v(a)+1{,}2v(b).</div>
+<div class="formula">N_1(x)=\frac{x_{i+1}-x}{h},\qquad N_2(x)=\frac{x-x_i}{h}.</div>
+<p>Локальные матрицы суммируются в общих узлах. Полученная трёхдиагональная система решается прогонкой.</p></div></details>
+<details><summary>Проверка сходимости на четырёх сетках</summary><div class="scroll"><table><thead><tr><th>N</th><th>h</th><th>Макс. ошибка МКР</th><th>Макс. ошибка МКЭ</th></tr></thead><tbody><tr><td>10</td><td>0,03000</td><td>0,00478490</td><td>0,00101820</td></tr><tr><td>20</td><td>0,01500</td><td>0,00119666</td><td>0,00025452</td></tr><tr><td>40</td><td>0,00750</td><td>0,00029919</td><td>0,00006363</td></tr><tr><td>80</td><td>0,00375</td><td>0,00007480</td><td>0,00001591</td></tr></tbody></table></div></details></section>
+</main>
+</body></html>

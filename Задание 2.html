@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Перенос и диффузия · Вариант 3</title><link rel="stylesheet" href="viewer/style.css">
+<script defer src="viewer/vendor/katex.min.js"></script>
+<script defer src="viewer/vendor/plotly.min.js"></script>
+<script defer src="viewer/spectrum.js"></script>
+<script defer src="viewer/solver.js"></script>
+<script defer src="viewer/charts.js"></script></head><body data-task="heat">
+<header><div class="mast"><div class="mast-top"><p class="subtitle">Методы вычислительной механики / Задание 2</p><a class="back" href="Расчёты.html">← На главную</a></div>
+<h1>Перенос и диффузия</h1><p class="meta">Неявная конечно-разностная схема <span>·</span> Вариант 3</p></div></header>
+<main><section class="cond"><h2 class="condition-title">Задание № 2. Численное решение начально-краевой задачи по неявной конечно-разностной схеме</h2>
+<div class="eqrow"><div class="formula">\frac{\partial u}{\partial t}=a^2\frac{\partial^2u}{\partial x^2}+b\frac{\partial u}{\partial x}.</div>
+<svg class="grid" viewBox="0 0 285 64" role="img" aria-label="Равномерная сетка по пространству и времени"><path d="M12 30H276l-7 -4m7 4-7 4 M20 24v12m33 -12v12m33 -12v12m33 -12v12m85 -12v12m38 -12v12" fill="none" stroke="currentColor" stroke-width="1.7"/><text x="5" y="18">0</text><text x="49" y="18">1</text><text x="82" y="18">2</text><text x="115" y="18">3</text><text x="155" y="18">…</text><text x="187" y="18">n−1</text><text x="238" y="18">n</text><text x="18" y="53">h, τ</text></svg></div>
+<div class="groups"><div class="formula">\begin{cases}u(0,t)=\varphi_1(t),\\ \dfrac{\partial u}{\partial x}(L,t)=\varphi_2(t),\\u(x,0)=\psi(x).\end{cases}</div>
+<div><div class="formula">\varphi_1(t)=\cos\bar t,\quad\varphi_2(t)=\bar t,</div><div class="formula">\psi(x)=1-\frac{x}{L},\quad\bar t=\frac{t}{T}.</div></div>
+<div><div class="formula">a^2=1,\quad b=10^{-1},</div><div class="formula">L=5\,\text{м},\quad T=10\,\text{с}.</div></div></div></section>
+<form class="controls" id="controls"><div class="row"><div class="control"><label class="control-title" for="n"><span>Число шагов по <i>x</i> (<i>N</i>)</span><output class="pill" id="nval" for="n">40</output></label><input type="range" id="n" min="10" max="200" step="10" value="40"></div><div class="control"><label class="control-title" for="m"><span>Число шагов по <i>t</i> (<i>M</i>)</span><output class="pill" id="mval" for="m">2000</output></label><input type="range" id="m" min="10" max="2000" step="10" value="2000"></div></div><button class="solve">Решить</button><p class="status" role="status"></p></form>
+<section class="result" id="result" hidden><h2>Поверхность численного решения</h2><div id="surface"></div>
+<h2>Сравнение в узлах численной сетки</h2><label for="layer">Временной слой</label> · <output id="layerValue" for="layer"></output>
+<input id="layer" type="range" min="0" max="2000" value="2000"><p id="summary"></p>
+<div class="scroll"><table><thead><tr><th><i>t</i>, с</th><th><i>x</i>, м</th><th>Численное решение</th><th>Аналитическое решение</th><th>Абсолютная ошибка</th></tr></thead><tbody id="rows"></tbody></table></div>
+<h2>Аналитическая формула</h2>
+<p>Выделяем функцию, удовлетворяющую обоим граничным условиям, и раскладываем остаток по собственным функциям.</p>
+<div class="formula">u(x,t)=\cos(\omega t)+\frac{xt}{T}+e^{-\beta x}\sum_{n=0}^{\infty}q_n(t)\sin(\mu_n x).</div>
+<div class="formula">\beta=\frac{b}{2a^2}=0{,}05,\qquad \omega=\frac{1}{T}=0{,}1,\qquad \lambda_n=a^2(\mu_n^2+\beta^2).</div>
+<p>Числа <i>μₙ</i> задаются правым граничным условием. В каждом из указанных интервалов берётся один корень.</p>
+<div class="formula">\mu_n\cos(\mu_n L)=\beta\sin(\mu_n L),\qquad n\pi&lt;\mu_n L&lt;n\pi+\frac{\pi}{2}.</div>
+<div class="formula">H_n=\int_0^L\sin^2(\mu_n x)\,\mathrm dx,\quad J_n=\frac{1}{H_n}\int_0^Le^{\beta x}\sin(\mu_n x)\,\mathrm dx,</div>
+<div class="formula">K_n=\frac{1}{H_n}\int_0^Lxe^{\beta x}\sin(\mu_n x)\,\mathrm dx.</div>
+<p>Каждый временной коэффициент получается интегрированием с экспоненциальным множителем.</p>
+<div class="formula">f_n(s)=\frac{b}{T}J_n s+\omega J_n\sin(\omega s)-\frac{K_n}{T},</div>
+<div class="formula">q_n(t)=-\frac{K_n}{L}e^{-\lambda_nt}+\int_0^t e^{-\lambda_n(t-s)}f_n(s)\,\mathrm ds.</div>
+<p id="seriesSummary"></p><p>На начальном слое используется заданный профиль. Его производная на правом конце равна −0,2, а заданная граничная производная при нулевом времени равна 0. Поэтому условие на производную применяется с первого положительного слоя.</p>
+<details><summary>Неявная разностная схема</summary><div class="formula">(-r+s)u_{i-1}^{j+1}+(1+2r)u_i^{j+1}-(r+s)u_{i+1}^{j+1}=u_i^j,</div>
+<div class="formula">r=\frac{a^2\tau}{h^2},\qquad s=\frac{b\tau}{2h},\qquad h=\frac{L}{N},\quad \tau=\frac{T}{M}.</div>
+<div class="formula">u_0^{j+1}=\cos\frac{t_{j+1}}{T},\qquad u_N^{j+1}-u_{N-1}^{j+1}=h\frac{t_{j+1}}{T}.</div></details>
+<details><summary>Проверка сходимости на четырёх сетках</summary><div class="scroll"><table><thead><tr><th>N</th><th>M</th><th>h, м</th><th>τ, с</th><th>Макс. ошибка при t = 10 с</th></tr></thead><tbody><tr><td>20</td><td>1000</td><td>0,25000</td><td>0,01000</td><td>0,14484963</td></tr><tr><td>40</td><td>2000</td><td>0,12500</td><td>0,00500</td><td>0,07198429</td></tr><tr><td>80</td><td>4000</td><td>0,06250</td><td>0,00250</td><td>0,03587769</td></tr><tr><td>160</td><td>8000</td><td>0,03125</td><td>0,00125</td><td>0,01790971</td></tr></tbody></table></div></details></section>
+</main>
+</body></html>
